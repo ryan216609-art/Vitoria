@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<title>Enigma da Estrela Cadente — Vitória</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  :root{--bg1:#08102a;--bg2:#20103b;--accent:#ffd86b;--muted:#dcd6ff}
+  html,body{height:100%;margin:0;font-family:Inter,Arial,Helvetica,sans-serif;background:linear-gradient(180deg,var(--bg1),var(--bg2));color:#fff}
+  .container{max-width:760px;margin:28px auto;padding:20px}
+  .card{background:linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.02));border-radius:16px;padding:20px;box-shadow:0 8px 30px rgba(6,8,25,0.6);overflow:hidden}
+  h1{margin:0 0 8px;font-size:22px}
+  p.lead{color:var(--muted);margin-top:6px}
+  .scene{margin-top:18px;background:linear-gradient(180deg, rgba(255,255,255,0.03), rgba(0,0,0,0.05));padding:18px;border-radius:12px;min-height:260px;position:relative}
+  .message{font-size:16px;line-height:1.5}
+  .actions{margin-top:14px;display:flex;gap:10px;flex-wrap:wrap}
+  button{background:linear-gradient(90deg,var(--accent),#ff9ac7);border:none;padding:10px 14px;border-radius:10px;font-weight:700;cursor:pointer;color:#111}
+  button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted)}
+
+  /* card animations */
+  .cardHeader{display:flex;align-items:center;gap:12px}
+  .orb{width:56px;height:56px;border-radius:50%;background:radial-gradient(circle,#fff6d1,#ffd86b);display:flex;align-items:center;justify-content:center;font-weight:800;color:#2b1b00;box-shadow:0 8px 30px rgba(255,216,107,0.12);transform:rotate(12deg);}
+  .sparkle{position:absolute;right:-40px;top:-40px;width:220px;height:220px;background:radial-gradient(circle at 30% 30%, rgba(255,255,255,0.06), transparent 20%), radial-gradient(circle at 70% 70%, rgba(255,255,255,0.03), transparent 20%);filter:blur(10px);opacity:0.9;transform:rotate(15deg)}
+
+  /* choice buttons subtle float */
+  .actions button{transform:translateY(0);transition:transform .22s ease, box-shadow .22s}
+  .actions button:hover{transform:translateY(-6px);box-shadow:0 10px 30px rgba(0,0,0,0.45)}
+
+  /* typing effect */
+  .typing{display:inline-block;max-width:100%}
+  .blink{display:inline-block;width:6px;height:18px;background:linear-gradient(90deg,#fff,#ffd86b);margin-left:6px;vertical-align:middle;animation:blink .9s steps(2) infinite}
+  @keyframes blink{50%{opacity:0}}
+
+  /* final star animation */
+  .starPulse{position:absolute;left:50%;top:8px;transform:translateX(-50%);width:120px;height:120px;border-radius:50%;pointer-events:none;mix-blend-mode:screen;opacity:0;transition:opacity .6s}
+  .starPulse.show{opacity:1;animation:pop .9s ease}
+  @keyframes pop{0%{transform:translateX(-50%) scale(.7)}60%{transform:translateX(-50%) scale(1.06)}100%{transform:translateX(-50%) scale(1)}}
+
+  /* confetti canvas fills scene */
+  canvas{position:absolute;inset:0;pointer-events:none}
+
+  footer{margin-top:18px;color:var(--muted);font-size:13px;text-align:center}
+
+  @media (max-width:520px){.starPulse{width:96px;height:96px}}
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="card" role="application" aria-label="Enigma da Estrela Cadente">
+      <div class="cardHeader">
+        <div class="orb">VT</div>
+        <div>
+          <h1>Enigma da Estrela Cadente</h1>
+          <p class="lead">Uma pequena aventura interativa para <strong>Vitória</strong>. Toque nas opções para seguir a história.</p>
+        </div>
+      </div>
+
+      <div class="scene" id="scene">
+        <div class="sparkle"></div>
+        <canvas id="confetti"></canvas>
+        <div id="content" class="message" aria-live="polite"></div>
+        <div class="actions" id="actions"></div>
+        <div class="starPulse" id="starPulse">✨</div>
+      </div>
+
+      <footer>Toque nas opções para interagir. Pressione R para reiniciar.</footer>
+    </div>
+  </div>
+
+<script>
+// Personalização
+const FRIEND_NAME = 'Vitória';
+const SENDER_NAME = 'Ryan';
+
+// Mensagens base (você pode editar facilmente)
+const texts = {
+  inicio: `Uma estrela cadente cruzou o céu e caiu perto de você. Ao tocar, ela se transforma num pequeno cristal que sussurra: "Preciso de ajuda para recuperar meu brilho. Você aceita me ajudar, ${FRIEND_NAME}?"`,
+  duvida: `O cristal diminui o brilho e diz: "Tudo bem, eu entendo... mas saiba que acredito em você."`,
+  fase2: `O cristal vibra de alegria. "Para recuperar meu brilho preciso de três pequenas energias escondidas. Vamos?"`,
+  floresIntro: `Você encontra um campo de orquídeas roxas e azuis que cintilam. Ao caminhar pelo campo, um guardião surge e pergunta: "Para prosseguir, responda: qual objeto representa carinho para você?"`,
+  fase3Intro: `O cristal te leva para um riacho calmo. Você vê um peixinho que sorri e pergunta: "Qual palavra representa a força de vocês dois?"`, 
+  fase4Intro: `Em uma caverna, um eco mágico te cumprimenta: "Escolha uma cor para representar o nosso futuro, ${FRIEND_NAME}."`,
+  finalBase: `O cristal se transforma numa pequena estrela que pousa em sua mão e sussurra:`
+}
+
+// Variáveis de Estado do Jogo
+let energiasColetadas = 0;
+const ENERGIAS_MAX = 3;
+
+// DOM
+const content = document.getElementById('content');
+const actions = document.getElementById('actions');
+const confettiCanvas = document.getElementById('confetti');
+const starPulse = document.getElementById('starPulse');
+
+// tiny typing writer effect
+function typeText(text, cb){
+  content.innerHTML = '';
+  const span = document.createElement('span'); span.className='typing';
+  content.appendChild(span);
+  let i=0;
+  const speed = 18;
+  function step(){
+    if(i<text.length){
+      const ch = text[i++];
+      if (ch === '\n') {
+        span.innerHTML += '<br>';
+      } else {
+        const safe = ch.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        span.innerHTML += safe;
+      }
+      setTimeout(()=>requestAnimationFrame(step), speed);
+    } else {
+      const blink = document.createElement('span'); blink.className='blink'; span.appendChild(blink);
+      setTimeout(()=>{ blink.remove(); if(cb) cb(); },600);
+    }
+  }
+  step();
+}
+
+function setActions(btns){
+  actions.innerHTML='';
+  btns.forEach(b=>{
+    const btn = document.createElement('button');
+    btn.textContent=b.label;
+    if(b.ghost) btn.classList.add('ghost');
+    btn.onclick = b.onClick;
+    actions.appendChild(btn);
+  });
+}
+
+// ** Funções de Fluxo **
+function inicio(){
+  energiasColetadas = 0; // Garante que o contador comece do zero
+  typeText(texts.inicio, ()=>{
+    setActions([
+      {label:'Sim! Quero ajudar', onClick:fase2},
+      {label:'Ah… não sei', onClick:duvida}
+    ]);
+  });
+}
+
+function duvida(){
+  typeText(texts.duvida, ()=>{
+    setActions([{label:'Ok, eu ajudo', onClick:fase2}]);
+  });
+}
+
+function fase2(){
+  typeText(texts.fase2, ()=>{
+    setActions([
+      {label:'Entrar no portal sem medo', onClick:flores},
+      {label:'Perguntar para onde vamos', onClick:perguntar}
+    ]);
+  });
+}
+
+function perguntar(){
+  typeText(`O cristal responde: "Vamos a lugares que refletem partes bonitas de você. Pode confiar... ou não."`, ()=>{
+    setActions([
+      {label:'Entrar no portal', onClick:flores},
+      {label:'Segurar o cristal e ficar', onClick:finalAlternativo}
+    ]);
+  });
+}
+
+// 1. PRIMEIRA ENERGIA
+function flores(){
+  typeText(texts.floresIntro, ()=>{
+    setActions([
+      {label:'Uma carta dobrada', onClick:()=>coletarEnergia('"Carinho é lembrar."')},
+      {label:'Uma Orquídea azul', onClick:()=>coletarEnergia('"Carinho é cuidar."')},
+      {label:'Um colar em forma de coração', onClick:()=>coletarEnergia('"Carinho é guardar perto do peito."')}
+    ]);
+  });
+}
+
+// 2. SEGUNDA ENERGIA
+function fase3(){
+  typeText(texts.fase3Intro, ()=>{
+    setActions([
+      {label:'Alegria', onClick:()=>coletarEnergia('"Felicidade é a nossa força."')},
+      {label:'Lealdade', onClick:()=>coletarEnergia('"Confiança é a nossa base."')},
+      {label:'Aventura', onClick:()=>coletarEnergia('"Descobrir o novo é o que nos move."')}
+    ]);
+  });
+}
+
+// 3. TERCEIRA ENERGIA
+function fase4(){
+  typeText(texts.fase4Intro, ()=>{
+    setActions([
+      {label:'Amarelo', onClick:()=>coletarEnergia('"Nosso futuro é cheio de luz."')},
+      {label:'Roxo', onClick:()=>coletarEnergia('"Nosso futuro é cheio de surpresas."')},
+      {label:'Verde', onClick:()=>coletarEnergia('"Nosso futuro é feito de aprendizado."')}
+    ]);
+  });
+}
+
+
+// Função UNIFICADA de Coleta de Energia e Controle de Fluxo
+function coletarEnergia(msg){
+  energiasColetadas++;
+  const text = `${msg}\n\nVocê encontrou a ${energiasColetadas}ª energia. O cristal brilha mais forte.`;
+
+  typeText(text, ()=>{
+    if(energiasColetadas < ENERGIAS_MAX) {
+      // Se ainda faltam energias, decide para onde ir
+      let proximaFase;
+      if (energiasColetadas === 1) proximaFase = fase3;
+      else if (energiasColetadas === 2) proximaFase = fase4;
+      
+      setActions([{label:'Ir para a próxima energia', onClick:proximaFase}]);
+
+    } else {
+      // Se todas as energias foram coletadas, vai para o final
+      setActions([{label:'Revelar a Mensagem Final', onClick:finalMensagem}]);
+    }
+  });
+}
+
+function finalAlternativo(){
+  typeText('O cristal brilha como nunca. "Talvez a resposta já esteja dentro de você." ❤️', ()=>{
+    setActions([{label:'Encerrar', onClick:finalMensagem}]);
+  });
+}
+
+function finalMensagem(){
+  const finalText = `${texts.finalBase} "${FRIEND_NAME}, Cada momento ao seu lado é algo que eu guardo como um presente, porque estar com você sempre transforma o meu dia. Posso não ser o melhor que tá tendo, esse ano eu dei umas vaciladas feias, não me comuniquei e te deixei triste em vários momentos por talvez ser um pouco individualista. Creio que o nosso convívio me melhorou como pessoa e me deu liberdade pra tentar evitar essas coisas. Eu sei que sou profissional em pôr o que sinto e tals em palavras, mas isso é top 10 momentos que da um branco e parece que nada é bom, então eu tive a brilhante ideia de criar esse mini jogo, nada grandioso para dizer que eu te amo muito! Cada detalhe seu, até os que você acha imperfeitos. Você é uma das partes mais importantes da minha vida, e por isso, até nos dias que você desistir de você mesma, Eu acredito em você. Por fim, obrigado por tudo, cada conversa, abraço, tempo de qualidade, presentes (mesmo sem precisar), carinho, beijos, puxões de orelha até mesmo chatice as vezes. Saiba que eu amo tudo isso. Feliz aniversário atrasado..."
+  Com todo carinho, ${SENDER_NAME}.`;
+  typeText(finalText, ()=>{
+    setActions([
+      {label:'Recomeçar', onClick:inicio, ghost:true},
+      {label:'Baixar mensagem', onClick:downloadMessage}
+    ]);
+    // celebration
+    starPulse.classList.add('show');
+    startConfetti();
+  });
+}
+
+function downloadMessage(){
+  const letter = `Para ${FRIEND_NAME},
+
+Cada momento ao seu lado é algo que eu guardo como um presente, porque estar com você sempre transforma o meu dia. Posso não ser o melhor que tá tendo, esse ano eu dei umas vaciladas feias, não me comuniquei e te deixei triste em vários momentos por talvez ser um pouco individualista. Creio que o nosso convívio me melhorou como pessoa e me deu liberdade pra tentar evitar essas coisas. Eu sei que sou profissional em pôr o que sinto e tals em palavras, mas isso é top 10 momentos que da um branco e parece que nada é bom, então eu tive a brilhante ideia de criar esse mini jogo, nada grandioso para dizer que eu te amo muito! Cada detalhe seu, até os que você acha imperfeitos. Você é uma das partes mais importantes da minha vida, e por isso, até nos dias que você desistir de você mesma, Eu acredito em você. Por fim, obrigado por tudo, cada conversa, abraço, tempo de qualidade, presentes (mesmo sem precisar), carinho, beijos, puxões de orelha até mesmo chatice as vezes. Saiba que eu amo tudo isso. Feliz aniversário atrasado..."
+Com todo carinho, ${SENDER_NAME}.`;
+  const blob = new Blob([letter],{type:'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = `Mensagem_para_${FRIEND_NAME}.txt`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+
+// --- simple confetti ---
+const canvas = confettiCanvas; const ctx = canvas.getContext('2d'); let parts=[]; let anim;
+function resize(){canvas.width = document.getElementById('scene').clientWidth; canvas.height = document.getElementById('scene').clientHeight}
+window.addEventListener('resize', resize); resize();
+function startConfetti(){parts=[]; for(let i=0;i<80;i++){parts.push({x:Math.random()*canvas.width,y:Math.random()*-canvas.height*0.6,r:Math.random()*6+4, d:Math.random()*30+10, tilt:Math.random()*20-10, color:randomColor()})} cancelAnimationFrame(anim); loop();}
+function stopConfetti(){cancelAnimationFrame(anim); parts=[]; ctx.clearRect(0,0,canvas.width,canvas.height)}
+function loop(){ctx.clearRect(0,0,canvas.width,canvas.height); for(let p of parts){p.tilt += 0.2; p.y += Math.cos(p.d)+2 + p.r/3; p.x += Math.sin(p.d/2); ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.tilt*Math.PI/180); ctx.fillStyle = p.color; ctx.fillRect(-p.r/2,-p.r/2,p.r,p.r*0.6); ctx.restore(); if(p.y > canvas.height+20){p.y = -10; p.x = Math.random()*canvas.width}} anim = requestAnimationFrame(loop)}
+function randomColor(){const pal=['#FFB3C6','#FFE08A','#9BE7FF','#C7FFD8','#D6C6FF']; return pal[Math.floor(Math.random()*pal.length)]}
+
+// keyboard support
+window.addEventListener('keydown', (e)=>{ if(e.key==='r' || e.key==='R'){ stopConfetti(); starPulse.classList.remove('show'); inicio(); } })
+
+// start
+inicio();
+
+</script>
